@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Blockscape</title>
+  <style>
+    * { box-sizing: border-box; }
+    :html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #77b8ff; color: white; touch-action: none; }
+    canvas { display:block; width:100%; height:100%; }
+    #hud { position: fixed; inset: 0; pointer-events:none; }
+    #crosshair { position:absolute; left:50%; top:50%; width:18px; height:18px; transform:translate(-50%,-50%); }
+    #crosshair:before,#crosshair:after { content:""; position:absolute; background:rgba(255,255,255,.9); box-shadow:0 0 2px #000; }
+    #crosshair:before { left:8px; top:2px; width:2px; height:14px; }
+    #crosshair:after { left:2px; top:8px; width:14px; height:2px; }
+    #stats { position:absolute; top:14px; left:14px; text-shadow:2px 2px 0 rgba(0,0,0,.55); }
+    #time { font-weight:900; letter-spacing:.5px; }
+    #coords { margin-top:4px; font-size:12px; opacity:.85; }
+    #start { position:absolute; inset:0; display:grid; place-items:center; pointer-events:auto; background:rgba(20,35,50,.18); backdrop-filter:blur(2px); }
+    #panel { text-align:center; background:rgba(20,24,30,.82); border:2px solid rgba(255,255,255,.18); border-radius:10px; padding:24px 30px; box-shadow:0 12px 40px rgba(0,0,0,.35); }
+    h1 { margin:0 0 6px; font-size:38px; letter-spacing:-1px; }
+    #panel p { margin:8px 0 18px; color:#ddd; }
+    button { border:2px solid #fff; border-radius:6px; background:#5b9b3e; color:#fff; padding:12px 20px; font-weight:900; cursor:pointer; pointer-events:auto; }
+    #hotbar { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); display:flex; gap:4px; pointer-events:auto; }
+    .slot { width:52px; height:52px; border:3px solid rgba(30,30,30,.85); background:rgba(180,180,180,.65); box-shadow:inset 0 0 0 2px rgba(255,255,255,.15); border-radius:3px; display:grid; place-items:center; position:relative; }
+    .slot.active { border-color:white; transform:translateY(-4px); }
+    .block { width:30px; height:30px; box-shadow:inset -5px -5px rgba(0,0,0,.16), inset 5px 5px rgba(255,255,255,.12); }
+    .bgrass { background:linear-gradient(#62a83f 0 28%,#795b3d 29% 100%); }
+    .bdirt { background:#795b3d; }.bstone { background:#858585; }.bwood { background:#9a7042; }.bleaf { background:#3f8839; }.bbrick { background:#a85d43; }
+    .num { position:absolute; left:4px; top:1px; font-size:10px; color:white; text-shadow:1px 1px #222; }
+    #touch { display:none; position:absolute; inset:0; pointer-events:none; }
+    #joystick { position:absolute; left:22px; bottom:84px; width:118px; height:118px; border-radius:50%; border:2px solid rgba(255,255,255,.28); background:rgba(20,20,20,.12); pointer-events:auto; }
+    #stick { position:absolute; width:52px; height:52px; left:33px; top:33px; border-radius:50%; background:rgba(255,255,255,.38); border:2px solid rgba(255,255,255,.6); }
+    #jump { position:absolute; right:25px; bottom:96px; width:68px; height:68px; border-radius:50%; border:2px solid rgba(255,255,255,.5); background:rgba(255,255,255,.18); pointer-events:auto; font-size:14px; }
+    #mine,#place { position:absolute; width:58px; height:58px; border-radius:50%; border:2px solid rgba(255,255,255,.5); background:rgba(255,255,255,.18); pointer-events:auto; font-size:11px; }
+    #mine { right:28px; bottom:178px; } #place { right:94px; bottom:178px; }
+    @media (pointer: coarse), (max-width: 900px) { #touch { display:block; } #stats { top:10px; left:10px; } #hotbar { bottom:10px; } .slot { width:44px; height:44px; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div id="stats"><div id="time">DAY 1 • 08:00</div><div id="coords">X 0 Y 0 Z 0</div></div>
+    <div id="crosshair"></div>
+    <div id="start"><div id="panel"><h1>BLOCKSCAPE</h1><p>Explore • Mine • Build</p><button id="play">ENTER WORLD</button></div></div>
+    <div id="hotbar">
+      <div class="slot active" data-index="0"><span class="num">1</span><div class="block bgrass"></div></div>
+      <div class="slot" data-index="1"><span class="num">2</span><div class="block bdirt"></div></div>
+      <div class="slot" data-index="2"><span class="num">3</span><div class="block bstone"></div></div>
+      <div class="slot" data-index="3"><span class="num">4</span><div class="block bwood"></div></div>
+      <div class="slot" data-index="4"><span class="num">5</span><div class="block bleaf"></div></div>
+      <div class="slot" data-index="5"><span class="num">6</span><div class="block bbrick"></div></div>
+    </div>
+    <div id="touch"><div id="joystick"><div id="stick"></div></div><button id="mine">MINE</button><button id="place">PLACE</button><button id="jump">JUMP</button></div>
+  </div>
+  <script type="module">
+    import * as THREE from './vendor/three.module.js';
+
+    const canvas=document.getElementById('game');
+    const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    renderer.setClearColor(0x77b8ff);
+    const scene=new THREE.Scene(); scene.fog=new THREE.Fog(0x77b8ff,35,72);
+    const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,150); camera.rotation.order='YXZ';
+
+    const hemi=new THREE.HemisphereLight(0xbfdcff,0x557044,1.4); scene.add(hemi);
+    const sun=new THREE.DirectionalLight(0xfff1c4,2.2); sun.position.set(-25,35,-15); sun.castShadow=true; sun.shadow.mapSize.set(1024,1024); sun.shadow.camera.left=-35; sun.shadow.camera.right=35; sun.shadow.camera.top=35; sun.shadow.camera.bottom=-35; scene.add(sun);
+
+    const colors={grass:[0x65a83d,0x795b3d],dirt:0x795b3d,stone:0x858585,wood:0x9a7042,leaf:0x3f8839,brick:0xa85d43};
+    const mats={};
+    function matFor(type){
+      if(mats[type]) return mats[type];
+      const c=Array.isArray(colors[type])?colors[type][0]:colors[type];
+      const m=new THREE.MeshLambertMaterial({color:c}); mats[type]=m; return m;
+    }
+    const geo=new THREE.BoxGeometry(1,1,1);
+    const blocks=new Map(); const group=new THREE.Group(); scene.add(group);
+    function key(x,y,z){return `${x},${y},${z}`}
+    function addBlock(x,y,z,type='grass',solid=true){
+      const k=key(x,y,z); if(blocks.has(k)&&blocks.get(k).solid) return;
+      const mesh=new THREE.Mesh(geo,matFor(type)); mesh.position.set(x,y,z); mesh.castShadow=solid; mesh.receiveShadow=true; mesh.userData={type,solid}; group.add(mesh); blocks.set(k,mesh);
+    }
+    function removeBlock(x,y,z){const b=blocks.get(key(x,y,z)); if(b&&b.userData.solid&&y>0){group.remove(b);blocks.delete(key(x,y,z));}}
+
+    function h(x,z){return Math.floor(2+2*Math.sin(x*.18)+1.5*Math.cos(z*.16)+Math.sin((x+z)*.09));}
+    for(let x=-24;x<=24;x++) for(let z=-24;z<=24;z++){const y=h(x,z); addBlock(x,y,z,'grass'); for(let d=1;d<=3;d++) addBlock(x,y-d,z,d===3?'stone':'dirt');}
+
+    function tree(x,z){const y=h(x,z)+1; for(let i=0;i<4;i++) addBlock(x,y+i,z,'wood'); for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)for(let dy=3;dy<=4;dy++) if(Math.abs(dx)+Math.abs(dz)+Math.abs(dy-3)<5) addBlock(x+dx,y+dy,z+dz,'leaf');}
+    [[-12,-8],[10,-11],[14,9],[-16,13],[3,15],[-5,-17]].forEach(p=>tree(p[0],p[1]));
+    // rocks and blocky flowers
+    for(let i=0;i<24;i++){const x=Math.floor((Math.random()-.5)*40),z=Math.floor((Math.random()-.5)*40),y=h(x,z)+1;addBlock(x,y,z,'stone');}
+
+    const waterGeo=new THREE.PlaneGeometry(100,100); const water=new THREE.Mesh(waterGeo,new THREE.MeshLambertMaterial({color:0x3a91b8,transparent:true,opacity:.72,depthWrite:false})); water.rotation.x=-Math.PI/2; water.position.y=.55; water.receiveShadow=true; scene.add(water);
+
+    const clouds=[]; const cloudMat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.78});
+    for(let i=0;i<12;i++){const c=new THREE.Group(); for(let j=0;j<5;j++){const m=new THREE.Mesh(new THREE.BoxGeometry(4+Math.random()*4,1,3),cloudMat);m.position.set(j*3,0,(Math.random()-0.5)*3);c.add(m);} c.position.set((Math.random()-0.5)*100,18+Math.random()*8,(Math.random()-0.5)*100); scene.add(c); clouds.push(c);}
+
+    let pos=new THREE.Vector3(0,12,12), vel=new THREE.Vector3(), yaw=0,pitch=-.25,onGround=false;
+    const keys={}; let selected=0; let started=false;
+    addEventListener('keydown',e=>{keys[e.code]=true;if(/^Digit[1-6]$/.test(e.code)){select(+e.code.slice(-1)-1)}}); addEventListener('keyup',e=>keys[e.code]=false);
+    canvas.addEventListener('click',()=>{if(started&&matchMedia('(pointer:fine)').matches)canvas.requestPointerLock?.()});
+    document.getElementById('play').onclick=()=>{started=true;document.getElementById('start').style.display='none';if(matchMedia('(pointer:fine)').matches)canvas.requestPointerLock?.()};
+    document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas){yaw-=e.movementX*.0022;pitch-=e.movementY*.0020;pitch=Math.max(-1.5,Math.min(1.5,pitch));}});
+
+    function select(i){selected=i;document.querySelectorAll('.slot').forEach((s,n)=>s.classList.toggle('active',n===i));}
+    document.querySelectorAll('.slot').forEach(s=>s.onclick=()=>select(+s.dataset.index));
+
+    const raycaster=new THREE.Raycaster(); raycaster.far=6;
+    function action(remove){raycaster.setFromCamera(new THREE.Vector2(0,0),camera);const hits=raycaster.intersectObjects(group.children,false);if(!hits.length)return;const p=hits[0].point,b=hits[0].object.position,n=hits[0].face.normal;if(remove)removeBlock(b.x,b.y,b.z);else{const x=Math.round(p.x+n.x*.6),y=Math.round(p.y+n.y*.6),z=Math.round(p.z+n.z*.6);const types=['grass','dirt','stone','wood','leaf','brick'];addBlock(x,y,z,types[selected]);}}
+    canvas.addEventListener('mousedown',e=>{if(started&&document.pointerLockElement===canvas)action(e.button===2||e.button===1)});
+    addEventListener('contextmenu',e=>e.preventDefault());
+
+    function groundHeight(x,z){let max=-99;for(const [k,b] of blocks){if(!b.userData.solid)continue;const p=b.position;if(Math.abs(p.x-x)<.55&&Math.abs(p.z-z)<.55&&p.y>max&&p.y<pos.y+1)max=p.y+.5;}return max}
+
+    let touchMove={x:0,y:0},jumpTouch=false;
+    const joy=document.getElementById('joystick'),stick=document.getElementById('stick');
+    joy.addEventListener('pointerdown',e=>{joy.setPointerCapture(e.pointerId);joyMove(e)});joy.addEventListener('pointermove',e=>{if(e.buttons)joyMove(e)});joy.addEventListener('pointerup',()=>{touchMove={x:0,y:0};stick.style.transform='translate(0,0)'});
+    function joyMove(e){const r=joy.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),lim=38,sc=len>lim?lim/len:1;touchMove={x:dx*sc/lim,y:dy*sc/lim};stick.style.transform=`translate(${dx*sc}px,${dy*sc}px)`}
+    document.getElementById('jump').addEventListener('pointerdown',()=>jumpTouch=true); document.getElementById('jump').addEventListener('pointerup',()=>jumpTouch=false);
+    document.getElementById('mine').addEventListener('pointerdown',()=>action(true)); document.getElementById('place').addEventListener('pointerdown',()=>action(false));
+    let lookTouch=null;canvas.addEventListener('pointerdown',e=>{if(matchMedia('(pointer:coarse)').matches&&started){lookTouch={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId)}});
+    canvas.addEventListener('pointermove',e=>{if(lookTouch&&e.pointerId===lookTouch.id){yaw-= (e.clientX-lookTouch.x)*.004;pitch-= (e.clientY-lookTouch.y)*.004;pitch=Math.max(-1.5,Math.min(1.5,pitch));lookTouch.x=e.clientX;lookTouch.y=e.clientY}});canvas.addEventListener('pointerup',()=>lookTouch=null);
+
+    let cycle=0,prev=performance.now();
+    function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-prev)/1000,.05);prev=now;cycle=(cycle+dt/300)%1;
+      const angle=cycle*Math.PI*2-Math.PI/2; sun.position.set(Math.cos(angle)*35,Math.sin(angle)*35,-15);const daylight=Math.max(.08,Math.sin(angle)*.85+.25);hemi.intensity=.18+daylight*.9;sun.intensity=Math.max(.05,daylight*2); const sky=new THREE.Color().setHSL(.58,.55,.08+daylight*.55);renderer.setClearColor(sky);scene.fog.color.copy(sky);scene.fog.near=38;scene.fog.far=78;
+      if(sun.position.y>0)sun.castShadow=true;
+      clouds.forEach(c=>{c.position.x+=dt*.8;if(c.position.x>55)c.position.x=-55});
+
+      const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(-Math.cos(yaw),0,Math.sin(yaw));let dir=new THREE.Vector3();
+      const mx=(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchMove.x,my=(keys.KeyS?1:0)-(keys.KeyW?1:0)-touchMove.y;
+      dir.addScaledVector(right,mx).addScaledVector(forward,-my);if(dir.lengthSq()>1)dir.normalize();
+      vel.x=dir.x*6;vel.z=dir.z*6;if((keys.Space||jumpTouch)&&onGround){vel.y=7.2;onGround=false;}
+      vel.y-=18*dt; pos.addScaledVector(vel,dt);
+      const gx=groundHeight(pos.x,pos.z);if(pos.y<=gx){pos.y=gx;vel.y=0;onGround=true}else onGround=false;
+      pos.x=Math.max(-24,Math.min(24,pos.x));pos.z=Math.max(-24,Math.min(24,pos.z));
+      camera.position.copy(pos);camera.rotation.set(pitch,yaw,0);
+
+      let day=Math.floor(cycle*24);let hh=Math.floor(cycle*24)%24,mm=Math.floor((cycle*24-hh)*60);document.getElementById('time').textContent=`DAY ${Math.floor(now/300000)+1} • ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;document.getElementById('coords').textContent=`X ${pos.x.toFixed(1)} Y ${pos.y.toFixed(1)} Z ${pos.z.toFixed(1)}`;
+      renderer.render(scene,camera);
+    }requestAnimationFrame(animate);
+
+    addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+  </script>
+</body>
+</html>
